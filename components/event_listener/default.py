@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 from langbot_plugin.api.definition.components.common.event_listener import EventListener
 from langbot_plugin.api.entities import events, context
+from langbot_plugin.api.entities.builtin.platform.entities import ChatType
 from langbot_plugin.api.entities.builtin.platform import message as platform_message
 from langbot_plugin.api.entities.builtin.provider import message as provider_message
 
@@ -18,8 +20,12 @@ if project_root not in sys.path:
 from core import module_loader
 from core import message_processor
 
+logger = logging.getLogger(__name__)
+
 
 class DefaultEventListener(EventListener):
+    ID_COMMAND = ["/box", "id"]
+    ID_PLATFORM_KEY = "langbot_plugin_box.id_platform"
 
     async def initialize(self):
         await super().initialize()
@@ -28,6 +34,19 @@ class DefaultEventListener(EventListener):
         self.weather_key = self.plugin.get_config().get("weather_key", None)
         self.weather_host = self.plugin.get_config().get("weather_api_host", None)
         self.menu_url = self.plugin.get_config().get("menu_url", None)
+
+        platform_message_received = getattr(events, "MessageReceived", None)
+        if platform_message_received is not None:
+            @self.handler(platform_message_received)
+            async def capture_id_platform(event_context: context.EventContext):
+                event = event_context.event
+                if (
+                    event.chat_type == ChatType.PRIVATE
+                    and event.adapter_name
+                    and self._message_text(event.message_chain).split() == self.ID_COMMAND
+                ):
+                    await event_context.set_query_var(self.ID_PLATFORM_KEY, event.adapter_name)
+
         # 分别处理私聊和群聊消息
         @self.handler(events.PersonMessageReceived)
         async def handle_private_message(event_context: context.EventContext):
@@ -41,10 +60,19 @@ class DefaultEventListener(EventListener):
         async def process_message(event_context: context.EventContext):
             # 获取消息内容
             message_chain = event_context.event.message_chain
-            message = "".join(
-                element.text for element in message_chain
-                if isinstance(element, platform_message.Plain)
-            ).strip()
+            message = self._message_text(message_chain)
+
+            if message.split() == self.ID_COMMAND:
+                if isinstance(event_context.event, events.PersonMessageReceived):
+                    variables = await event_context.get_query_vars()
+                    platform = variables.get(self.ID_PLATFORM_KEY) or "当前适配器未提供平台名称"
+                    sender_id = event_context.event.sender_id
+                    text = f"你的用户 ID：{sender_id}\n平台：{platform}\n可将此 ID 填入 PluginBox 的「管理员 ID」。"
+                else:
+                    text = "请私聊机器人发送 /box id 查看你的用户 ID。"
+                await event_context.reply(platform_message.MessageChain([platform_message.Plain(text=text)]))
+                event_context.prevent_default()
+                return
             
             # 提取@元素信息并添加到args_text中
             at_mentions = []
@@ -52,9 +80,6 @@ class DefaultEventListener(EventListener):
                 if isinstance(element, platform_message.At):
                     at_mentions.append(f"@{element.target}")
                     
-            # 如果有@元素，将它们添加到消息前面
-            if at_mentions:
-                message = message + " ".join(at_mentions)
             # 分割消息，获取关键词和参数
             # 首先获取所有可用的关键词
             available_keywords = module_loader.get_available_keywords()
@@ -110,21 +135,27 @@ class DefaultEventListener(EventListener):
             sender_id = str(event_context.event.sender_id)
             # 查找对应的功能模块文件
             module_tuple = module_loader.find_module_by_keyword(keyword)
+            if module_tuple is None:
+                return
+
+            logger.info("Matched PluginBox keyword: %s", keyword)
+
+            async def reply(message_chain):
+                await event_context.reply(message_chain)
+                event_context.prevent_default()
+
             # 如果模块类型为feature_disabler，返回错误信息
             if module_tuple == 'feature_disabler':
-                await event_context.reply(
+                await reply(
                     platform_message.MessageChain([
                         platform_message.Plain(text=f"功能 <{keyword}> 已被禁用"),
                     ])
                 )
                 return
             
-            # 如果没有找到对应的模块，返回错误信息
-            if module_tuple is None:
-                return
             # 如果为关键词为菜单且menu_url不为空，返回menu_url
             if message == "菜单" and self.menu_url:
-                await event_context.reply(
+                await reply(
                     platform_message.MessageChain([
                         platform_message.Image(url=self.menu_url),
                     ])
@@ -135,7 +166,7 @@ class DefaultEventListener(EventListener):
                 # 检查是否是启用或禁用命令
                 if args[0] in ["启用", "禁用"] and len(args) >= 2:
                     if self.admin_id == None:
-                        await event_context.reply(
+                        await reply(
                             platform_message.MessageChain([
                                 platform_message.Plain(text="管理员ID未配置,请先配置管理员ID")
                             ])
@@ -145,7 +176,7 @@ class DefaultEventListener(EventListener):
                     if sender_id != self.admin_id:
                         # 添加健壮的回复逻辑，防止查询ID失效导致的错误
                         try:
-                            await event_context.reply(
+                            await reply(
                                 platform_message.MessageChain([
                                     platform_message.Plain(text="你不是管理员，无权执行此操作"),
                                 ])
@@ -168,7 +199,7 @@ class DefaultEventListener(EventListener):
                 
                 # 构建帮助信息
                 help_message = f"{keyword} 功能说明：\n{description}\n\n使用方法：\n{usage}"
-                await event_context.reply(
+                await reply(
                     platform_message.MessageChain([
                         platform_message.Plain(text=help_message),
                     ])
@@ -180,7 +211,7 @@ class DefaultEventListener(EventListener):
             # 动态导入对应的功能模块
             module = module_loader.load_module(module_file, keyword)
             if module is None:
-                await event_context.reply(
+                await reply(
                     platform_message.MessageChain([
                         platform_message.Plain(text=f"加载模块 {keyword} 失败"),
                     ])
@@ -195,7 +226,8 @@ class DefaultEventListener(EventListener):
                         'args': args,  # 原始参数列表
                         'args_text': args_text,  # 原始参数字符串
                         'sender_id': sender_id,  # 请求者ID
-                        'message': message  # 完整消息内容
+                        'message': message,
+                        'mentions': at_mentions
                     }
                     
                     # 如果是天气功能，添加weather_key参数
@@ -226,11 +258,9 @@ class DefaultEventListener(EventListener):
                     
                     # 添加健壮的回复逻辑，防止查询ID失效导致的错误
                     try:
-                        await event_context.reply(
+                        await reply(
                             platform_message.MessageChain(message_parts)
                         )
-                        event_context.prevent_default()
-                        # event_context.prevent_postorder()
                     except Exception as e:
                         # 捕获查询ID未找到的错误
                         if "Query with query_id" in str(e) and "not found" in str(e):
@@ -241,7 +271,7 @@ class DefaultEventListener(EventListener):
                             print(f"回复消息时发生其他错误: {str(e)}")
                 else:
                     try:
-                        await event_context.reply(
+                        await reply(
                             platform_message.MessageChain([
                                 platform_message.Plain(text=f"模块 {keyword} 中没有找到execute函数"),
                             ])
@@ -253,7 +283,7 @@ class DefaultEventListener(EventListener):
                             print(f"回复消息时发生其他错误: {str(reply_error)}")
             except Exception as e:
                 try:
-                    await event_context.reply(
+                    await reply(
                         platform_message.MessageChain([
                             platform_message.Plain(text=f"执行功能时出错: {str(e)}"),
                         ])
@@ -263,3 +293,10 @@ class DefaultEventListener(EventListener):
                         print(f"警告: 尝试回复时查询ID已失效 - {str(reply_error)}")
                     else:
                         print(f"回复消息时发生其他错误: {str(reply_error)}")
+
+    @staticmethod
+    def _message_text(message_chain: platform_message.MessageChain) -> str:
+        return "".join(
+            element.text for element in message_chain
+            if isinstance(element, platform_message.Plain)
+        ).strip()

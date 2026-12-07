@@ -4,7 +4,7 @@ metadata:
   author: sheetung
   name: LangBotPluginBox
   repository: https://github.com/sheetung/LangBotPluginBox
-  version: 1.1.0
+  version: 1.1.1
   description:
     en_US: LangBot some small plugins
     zh_Hans: Lang一些小功能插件集合
@@ -13,16 +13,20 @@ metadata:
     zh_Hans: LangBotPluginBox
   icon: assets/icon.png
 spec:
+  permissions: {}
   config:
     - name: boxadmin_id
       type: string
       label:
-        en_US: 'Admin QQ'
-        zh_Hans: '管理员QQ'
+        en_US: 'Administrator ID'
+        zh_Hans: '管理员 ID'
+      description:
+        en_US: 'User ID of the administrator on the messaging platform.'
+        zh_Hans: '填写管理员在当前聊天平台上的用户 ID。'
       required: true
       default: ''
     - name: weather_key
-      type: string
+      type: secret
       label:
         en_US: 'Weather API Key'
         zh_Hans: '和风天气API密钥，[链接](https://console.qweather.com/home?lang=zh)'

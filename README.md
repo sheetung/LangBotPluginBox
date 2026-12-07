@@ -6,6 +6,7 @@ You can add your own small features in the `func` directory.
 
 ## Usage
 
+- Send `/box id` in a private chat to see your user ID and the platform adapter name. Use the returned ID for the Administrator ID setting.
 - Use `菜单` (menu) to view all features
     - 菜单 --help to view menu details
 - Use <function name> to trigger the corresponding function
@@ -70,8 +71,6 @@ async def execute(event_context: context.EventContext, request_dict) -> str:
 | KFC | kfc | Random KFC Thursday jokes |
 | Weather | 天气 | QWeather function, requires API key and API Host configuration (independent for each developer), [Console](https://console.qweather.com/home?lang=zh) |
 | Morning News | 早报 | Daily 60s morning news image |
-| req_demo | req_demo | Test parameter passing |
-| Test | 测试 | Test text and image features |
 
 ## Supported Platforms
 

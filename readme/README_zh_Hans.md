@@ -6,6 +6,7 @@ LangBot插件，实现一些不需要独立制作插件的小功能集合
 
 ## 使用方法
 
+- 私聊机器人发送 `/box id`，查看自己的用户 ID 和平台适配器名称。可将返回的用户 ID 填入「管理员 ID」。
 - 使用`菜单`查看所有功能
     - 菜单 --help 查看菜单详细信息
 - 使用<功能名>  触发对应功能
@@ -71,8 +72,6 @@ async def execute(event_context: context.EventContext, request_dict) -> str:
 | kfc   |   kfc   |   随机疯狂星期四   |
 | 天气   |   天气   |   和风天气功能，需配置API密钥和API Host（每个开发者独立），[控制台](https://console.qweather.com/home?lang=zh)  |
 | 早报   |   早报   |   每日60s早报图片   |
-| req_demo   |   req_demo   |   测试传参功能   |
-| 测试 |   测试   | 测试文本以及图片功能 |
 
 ## 适配平台
 
